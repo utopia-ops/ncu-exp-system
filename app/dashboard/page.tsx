@@ -1,6 +1,13 @@
-﻿import { createClient } from '@/lib/supabase/server'
+import { createClient } from '@/lib/supabase/server'
 
 export const dynamic = 'force-dynamic'
+
+async function withTimeout<T>(fn: () => PromiseLike<T>, ms: number, label: string): Promise<T> {
+  const timeout = new Promise<never>((_, reject) =>
+    setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)
+  )
+  return Promise.race<T>([Promise.resolve(fn()), timeout])
+}
 
 export default async function DashboardPage() {
   let studentCount = 0
@@ -12,10 +19,26 @@ export default async function DashboardPage() {
     const supabase = await createClient()
 
     const [stuRes, expRes, totalRes, gradedRes] = await Promise.all([
-      supabase.from('students').select('*', { count: 'exact', head: true }),
-      supabase.from('experiments').select('*', { count: 'exact', head: true }),
-      supabase.from('submissions').select('*', { count: 'exact', head: true }),
-      supabase.from('submissions').select('*', { count: 'exact', head: true }).not('score', 'is', null),
+      withTimeout(
+        () => supabase.from('students').select('*', { count: 'exact', head: true }),
+        8000,
+        'students count'
+      ),
+      withTimeout(
+        () => supabase.from('experiments').select('*', { count: 'exact', head: true }),
+        8000,
+        'experiments count'
+      ),
+      withTimeout(
+        () => supabase.from('submissions').select('*', { count: 'exact', head: true }),
+        8000,
+        'submissions count'
+      ),
+      withTimeout(
+        () => supabase.from('submissions').select('*', { count: 'exact', head: true }).not('score', 'is', null),
+        8000,
+        'graded count'
+      ),
     ])
 
     studentCount = stuRes.count ?? 0
@@ -53,8 +76,8 @@ export default async function DashboardPage() {
 
       <div className="bg-white rounded-xl p-5 shadow-sm border border-amber-100">
         <p className="text-sm text-gray-500">
-          共 {studentCount} 名学生、{experimentCount} 个实验，应提交 {total} 份成果。
-          已批改 {gradedCount} 份（{total > 0 ? Math.round((gradedCount / total) * 100) : 0}%），未批改 {total - gradedCount} 份。
+          共 {studentCount} 名学生，{experimentCount} 个实验，应提交 {total} 份成果报告。
+          已批改 {gradedCount} 份，{total > 0 ? Math.round((gradedCount / total) * 100) : 0}% 完成率，未批改 {total - gradedCount} 份。
         </p>
       </div>
     </main>
